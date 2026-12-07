@@ -1,0 +1,12 @@
+{
+  "name": "claude-voice-button",
+  "owner": { "name": "hilzinju" },
+  "plugins": [
+    {
+      "name": "voice-button",
+      "description": "Microphone button above the prompt: one click turns on voice (tap mode) and starts recording",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}
