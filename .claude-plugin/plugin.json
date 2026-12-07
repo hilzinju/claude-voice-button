@@ -1,6 +1,6 @@
 {
   "name": "voice-button",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Microphone button above the prompt: one click turns on voice (tap mode) and starts recording",
   "author": { "name": "hilzinju" },
   "license": "MIT",
@@ -9,8 +9,7 @@
     "language": {
       "type": "string",
       "title": "Language",
-      "description": "Language of the button and messages (auto = follow Claude Code's language setting, en = English, de = Deutsch)",
-      "options": ["auto", "en", "de"],
+      "description": "Language of the button and messages: auto follows Claude Code's language setting; or any language, e.g. english, deutsch, français, japanese",
       "default": "auto"
     }
   }

@@ -1,56 +1,116 @@
 import type { Register } from 'claude-code'
 
 type Voice = { enabled: boolean; mode: string }
+type Texts = typeof EN
 
-const TEXT = {
-  en: {
-    record: '🎤 Record',
-    off: 'off',
-    ready: '  Space stops and sends  ',
-    voiceOff: '  Voice off  ',
-    noKeys: 'Voice is on, but sending keystrokes is not allowed (Accessibility): press Esc, then Space',
-    afterTurn: 'Voice turns on after this turn, then click again',
-    failed: 'Could not turn on voice',
-  },
-  de: {
-    record: '🎤 Aufnahme',
-    off: 'aus',
-    ready: '  Leertaste beendet und sendet  ',
-    voiceOff: '  Voice aus  ',
-    noKeys: 'Voice ist an. Tastendruck senden nicht erlaubt (Bedienungshilfen): Esc, dann Leertaste drücken',
-    afterTurn: 'Voice wird nach diesem Turn eingeschaltet, dann noch einmal klicken',
-    failed: 'Voice ließ sich nicht einschalten',
-  },
+const EN = {
+  record: '🎤 Record',
+  off: 'off',
+  ready: 'Space stops and sends',
+  voiceOff: 'Voice off',
+  noKeys: 'Voice is on, but the keystroke could not be sent: press Esc, then Space',
+  afterTurn: 'Voice turns on after this turn, then click again',
+  failed: 'Could not turn on voice',
 }
 
-let t = TEXT.en
-// 'en' or 'de' picks the language; 'auto' follows Claude Code's own "language" setting.
-let language = 'auto'
-
-const pick = (claudeLanguage: unknown) => {
-  const lang = language === 'auto' ? String(claudeLanguage ?? '') : language
-  t = /^(de|german|deutsch)/i.test(lang) ? TEXT.de : TEXT.en
+const DE: Texts = {
+  record: '🎤 Aufnahme',
+  off: 'aus',
+  ready: 'Leertaste beendet und sendet',
+  voiceOff: 'Voice aus',
+  noKeys: 'Voice ist an, der Tastendruck ließ sich aber nicht senden: Esc, dann Leertaste drücken',
+  afterTurn: 'Voice wird nach diesem Turn eingeschaltet, dann noch einmal klicken',
+  failed: 'Voice ließ sich nicht einschalten',
 }
 
-// Esc hands the keyboard back from the band to the prompt (the click gave it to the band);
-// Space there is voice:pushToTalk and starts recording in tap mode.
-const KEYS = [
-  'osascript',
-  '-e', 'delay 0.2',
-  '-e', 'tell application "System Events" to key code 53',
-  '-e', 'delay 0.15',
-  '-e', 'tell application "System Events" to keystroke " "',
+let t: Texts = EN
+// 'auto' follows Claude Code's own "language" setting; anything else names the language itself.
+let option = 'auto'
+let current = 'en'
+
+const isEnglish = (lang: string) => lang === '' || /^(en|english)\b/i.test(lang)
+const isGerman = (lang: string) => /^(de|german|deutsch)\b/i.test(lang)
+
+/** Any other language is translated once by the model and kept in $.store. */
+const translate = async ($: any, lang: string): Promise<Texts | undefined> => {
+  const key = `texts:${lang.toLowerCase()}`
+  const stored = await $.store.get(key).catch(() => undefined)
+  if (stored && typeof stored === 'object') return { ...EN, ...stored }
+  const reply = await $.model.complete({
+    model: 'haiku',
+    effort: 'low',
+    timeoutMs: 15000,
+    prompt:
+      `Translate the values of this JSON object of UI strings into ${lang}. ` +
+      `Keep the keys and the emoji, keep "Esc" and "Space" as key names a keyboard shows in that language. ` +
+      `Answer with the JSON object only.\n\n${JSON.stringify(EN)}`,
+  }).catch(() => undefined)
+  if (!reply?.isAnswered) return undefined
+  try {
+    const parsed = JSON.parse(reply.text.slice(reply.text.indexOf('{'), reply.text.lastIndexOf('}') + 1))
+    const texts = Object.fromEntries(Object.keys(EN).map(k => [k, typeof parsed[k] === 'string' ? parsed[k] : EN[k as keyof Texts]])) as Texts
+    await $.store.set(key, texts)
+    return texts
+  } catch {
+    return undefined
+  }
+}
+
+const pick = async ($: any, claudeLanguage: unknown) => {
+  const lang = (option === 'auto' ? String(claudeLanguage ?? '') : option).trim()
+  if (lang === current) return
+  current = lang
+  if (isEnglish(lang)) t = EN
+  else if (isGerman(lang)) t = DE
+  else {
+    t = EN // until the translation is there
+    const texts = await translate($, lang)
+    if (texts && current === lang) t = texts
+  }
+}
+
+/**
+ * Esc hands the keyboard back from the band to the prompt (the click gave it to the band);
+ * Space there is voice:pushToTalk and starts recording in tap mode. Each entry is tried in order.
+ */
+const POWERSHELL = (exe: string) => [
+  exe, '-NoProfile', '-NonInteractive', '-Command',
+  "Add-Type -AssemblyName System.Windows.Forms; Start-Sleep -Milliseconds 200; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 150; [System.Windows.Forms.SendKeys]::SendWait(' ')",
 ]
+const KEYS: Record<string, string[][]> = {
+  macos: [[
+    'osascript',
+    '-e', 'delay 0.2',
+    '-e', 'tell application "System Events" to key code 53',
+    '-e', 'delay 0.15',
+    '-e', 'tell application "System Events" to keystroke " "',
+  ]],
+  windows: [POWERSHELL('powershell.exe')],
+  wsl: [POWERSHELL('powershell.exe')],
+  linux: [
+    ['xdotool', 'sleep', '0.2', 'key', 'Escape', 'sleep', '0.15', 'key', 'space'], // X11
+    ['wtype', '-s', '200', '-k', 'Escape', '-s', '150', '-k', 'space'], // Wayland
+  ],
+}
+
+let platform = 'unknown'
+
+const settingsPath = async ($: any) => {
+  const dir: string | undefined = await $.env.get('CLAUDE_CONFIG_DIR')
+  if (dir) return `${dir}/settings.json`
+  const home: string | undefined = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE'))
+  return `${home}/.claude/settings.json`
+}
 
 const readVoice = async ($: any): Promise<Voice> => {
-  const home: string | undefined = await $.env.get('HOME')
-  const text: string | null = await $.fs.read(`${home}/.claude/settings.json`).then((s: string) => s, () => null)
+  const text: string | null = await $.fs.read(await settingsPath($)).then((s: string) => s, () => null)
   try {
     const settings = JSON.parse(text ?? '{}')
-    pick(settings.language)
+    await pick($, settings.language)
     const voice = settings.voice ?? {}
     return { enabled: voice.enabled === true, mode: voice.mode === 'tap' ? 'tap' : 'hold' }
   } catch {
+    await pick($, undefined)
     return { enabled: false, mode: 'hold' }
   }
 }
@@ -64,8 +124,11 @@ const refresh = async ($: any) => {
 }
 
 const sendKeys = async ($: any) => {
-  const run = await $.process.run(KEYS, { timeoutMs: 5000 }).catch(() => undefined)
-  if (!run || run.exitCode !== 0) $.ui.toast(t.noKeys)
+  for (const argv of KEYS[platform] ?? []) {
+    const run = await $.process.run(argv, { timeoutMs: 5000 }).catch(() => undefined)
+    if (run?.exitCode === 0) return
+  }
+  $.ui.toast(t.noKeys)
 }
 
 const record = async ($: any) => {
@@ -94,10 +157,11 @@ const turnOff = async ($: any) => {
 }
 
 export const register: Register = (on, options) => {
-  language = String(options.language ?? 'auto')
-  pick(undefined)
+  option = String(options.language ?? 'auto').trim() || 'auto'
+  current = ''
 
   on('session.start', async ($, e, next) => {
+    platform = (await $.session.info().catch(() => undefined))?.platform ?? 'unknown'
     await refresh($)
     return next(e)
   })
@@ -113,7 +177,7 @@ export const register: Register = (on, options) => {
         {below}
         <Box>
           <Button key="voice-record" plain label={t.record} onPress={() => record($)} />
-          <Text dimColor>{isReady ? t.ready : t.voiceOff}</Text>
+          <Text dimColor>{`  ${isReady ? t.ready : t.voiceOff}  `}</Text>
           {voice.enabled ? <Button key="voice-off" plain dimColor label={t.off} onPress={() => turnOff($)} /> : null}
         </Box>
       </Box>

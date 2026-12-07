@@ -23,18 +23,26 @@ In the desktop app: click + next to the prompt box, then Plugins, Add marketplac
 
 The install asks for the option `language`:
 
-- `auto` (default): follows Claude Code's own `language` setting. German (`german`, `deutsch`, `de`) gives German labels, anything else English.
-- `en`: always English.
-- `de`: always German (Deutsch).
+- `auto` (default): follows Claude Code's own `language` setting.
+- Any language name or code (`english`, `deutsch`, `français`, `japanese`, `es`, ...): always that language.
+
+English and German are built in. Any other language is translated once by Claude (Haiku, a few hundred tokens on your account) the first time it is needed and then kept by the mod, so later sessions use the stored text. Until the translation is there, and if it fails, the button stays English.
 
 The choice is saved in your Claude Code settings and stays until you change it in the plugin config menu.
 
-## Requirements
+## Platforms
 
-- macOS. The mod sends Esc and Space to the terminal via `osascript`.
-- Your terminal app needs permission under System Settings → Privacy & Security → Accessibility.
-  Without it, voice still turns on and a toast tells you which keys to press.
-- Recording only starts while the prompt is empty.
+Claude Code's voice input has no API a mod can call, so after `/voice tap` the mod presses Esc and Space for you through the operating system:
+
+| Platform | Tool | Note |
+| --- | --- | --- |
+| macOS | `osascript` | The terminal app needs permission under System Settings → Privacy & Security → Accessibility. |
+| Windows, WSL | `powershell.exe` (`SendKeys`) | Sends to the window in front, which is your terminal right after the click. |
+| Linux, X11 | `xdotool` | Install it with your package manager. |
+| Linux, Wayland | `wtype` | Used when `xdotool` is missing or fails. |
+
+If no tool works, voice still turns on and a toast tells you which keys to press. The button only helps where Claude Code's own `/voice` works on your system.
+Recording only starts while the prompt is empty.
 
 ## License
 
