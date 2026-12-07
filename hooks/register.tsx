@@ -24,6 +24,13 @@ const TEXT = {
 }
 
 let t = TEXT.en
+// 'en' or 'de' picks the language; 'auto' follows Claude Code's own "language" setting.
+let language = 'auto'
+
+const pick = (claudeLanguage: unknown) => {
+  const lang = language === 'auto' ? String(claudeLanguage ?? '') : language
+  t = /^(de|german|deutsch)/i.test(lang) ? TEXT.de : TEXT.en
+}
 
 // Esc hands the keyboard back from the band to the prompt (the click gave it to the band);
 // Space there is voice:pushToTalk and starts recording in tap mode.
@@ -39,7 +46,9 @@ const readVoice = async ($: any): Promise<Voice> => {
   const home: string | undefined = await $.env.get('HOME')
   const text: string | null = await $.fs.read(`${home}/.claude/settings.json`).then((s: string) => s, () => null)
   try {
-    const voice = JSON.parse(text ?? '{}').voice ?? {}
+    const settings = JSON.parse(text ?? '{}')
+    pick(settings.language)
+    const voice = settings.voice ?? {}
     return { enabled: voice.enabled === true, mode: voice.mode === 'tap' ? 'tap' : 'hold' }
   } catch {
     return { enabled: false, mode: 'hold' }
@@ -85,10 +94,11 @@ const turnOff = async ($: any) => {
 }
 
 export const register: Register = (on, options) => {
-  t = options.language === 'de' ? TEXT.de : TEXT.en
+  language = String(options.language ?? 'auto')
+  pick(undefined)
 
   on('session.start', async ($, e, next) => {
-    void refresh($)
+    await refresh($)
     return next(e)
   })
 

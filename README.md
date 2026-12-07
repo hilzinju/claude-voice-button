@@ -21,7 +21,12 @@ In the desktop app: click + next to the prompt box, then Plugins, Add marketplac
 
 ## Language
 
-The install asks for the option `language`: `en` (English, default) or `de` (Deutsch).
+The install asks for the option `language`:
+
+- `auto` (default): follows Claude Code's own `language` setting. German (`german`, `deutsch`, `de`) gives German labels, anything else English.
+- `en`: always English.
+- `de`: always German (Deutsch).
+
 The choice is saved in your Claude Code settings and stays until you change it in the plugin config menu.
 
 ## Requirements
