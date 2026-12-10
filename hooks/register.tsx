@@ -123,12 +123,51 @@ const refresh = async ($: any) => {
   $.ui.invalidate('ui.render')
 }
 
+/**
+ * The Esc this mod sends is meant for the band. If it reaches the prompt instead (the band
+ * no longer holds the keys), Claude Code would cancel the running turn and pull the prompt
+ * just sent back into the box: the new recording would then replace it. Until this time
+ * (Date.now() ms) such an Esc at the prompt is taken by the mod.
+ */
+let ownEscUntil = 0
+
+/**
+ * Voice only starts recording in an empty prompt box. A draft typed before the click is
+ * kept here, the box emptied, and the draft put in front of the recorded prompt when it is
+ * sent. Typing again or turning voice off puts it back in the box instead.
+ */
+let draft = ''
+
+const join = (before: string, after: string) =>
+  before === '' ? after : after === '' ? before : /\s$/.test(before) || /^\s/.test(after) ? before + after : `${before} ${after}`
+
+const stashDraft = async ($: any) => {
+  const box = await $.prompt.read().catch(() => undefined)
+  if (!box?.text?.trim()) return
+  const filled = await $.prompt.fill({ text: '' }).catch(() => undefined)
+  if (filled?.isFilled) draft = join(draft, box.text)
+}
+
+const restoreDraft = async ($: any) => {
+  if (!draft) return
+  const text = draft
+  draft = ''
+  await $.prompt.fill({ text, mode: 'insert', cursor: text.length }).catch(() => undefined)
+}
+
 const sendKeys = async ($: any) => {
-  for (const argv of KEYS[platform] ?? []) {
-    const run = await $.process.run(argv, { timeoutMs: 5000 }).catch(() => undefined)
-    if (run?.exitCode === 0) return
+  await stashDraft($)
+  ownEscUntil = Date.now() + 3000
+  try {
+    for (const argv of KEYS[platform] ?? []) {
+      const run = await $.process.run(argv, { timeoutMs: 5000 }).catch(() => undefined)
+      if (run?.exitCode === 0) return
+    }
+    $.ui.toast(t.noKeys)
+  } finally {
+    // The keys are out once the tool returned; a moment more for the terminal to read them.
+    ownEscUntil = Math.min(ownEscUntil, Date.now() + 500)
   }
-  $.ui.toast(t.noKeys)
 }
 
 const record = async ($: any) => {
@@ -153,6 +192,7 @@ const record = async ($: any) => {
 
 const turnOff = async ($: any) => {
   await $.command.run({ command: 'voice', args: 'off' }).catch(() => undefined)
+  await restoreDraft($)
   await refresh($)
 }
 
@@ -164,6 +204,36 @@ export const register: Register = (on, options) => {
     platform = (await $.session.info().catch(() => undefined))?.platform ?? 'unknown'
     await refresh($)
     return next(e)
+  })
+
+  // Our own Esc at the prompt: taken, so a running turn goes on and a prompt just sent stays.
+  on('ui.key', { component: 'Prompt', key: 'escape' }, ($, e, next) => {
+    if (Date.now() > ownEscUntil) return next(e)
+    ownEscUntil = 0
+    return {}
+  })
+  // Our own Esc in the band hands the keys back to the prompt, as meant: nothing to take later.
+  on('ui.key', { component: 'AbovePrompt', key: 'escape' }, ($, e, next) => {
+    ownEscUntil = 0
+    return next(e)
+  })
+
+  // The recorded prompt is sent: the draft typed before the click goes in front of it.
+  on('prompt.submit', ($, e, next) => {
+    if (!draft || e.command || e.isMeta || e.origin?.kind !== 'composer') return next(e)
+    const text = e.text.startsWith(draft) ? e.text : join(draft, e.text)
+    draft = ''
+    return next({ ...e, text })
+  })
+
+  // Typing into the emptied box (no recording was sent): the draft comes back first.
+  on('prompt.edit', async ($, e, next) => {
+    if (!draft || e.text !== '' || !e.inputText.trim()) return next(e)
+    const before = draft
+    draft = ''
+    const r = await next(e)
+    const text = join(before, r.text)
+    return { text, cursor: r.cursor + text.length - r.text.length }
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
