@@ -42,7 +42,9 @@ Claude Code's voice input has no API a mod can call, so after `/voice tap` the m
 | Linux, Wayland | `wtype` | Used when `xdotool` is missing or fails. |
 
 If no tool works, voice still turns on and a toast tells you which keys to press. The button only helps where Claude Code's own `/voice` works on your system.
-Recording only starts while the prompt is empty.
+Text already typed in the prompt is kept: the mod sets it aside so recording can start (Claude Code records only in an empty prompt) and puts it in front of the recorded text when it is sent. Typing again before anything is sent, or clicking `off`, puts it back in the prompt.
+
+A recording started while Claude is still working on the last prompt is queued as a new prompt. The Esc the mod sends is meant for the band and never cancels the running turn.
 
 ## License
 

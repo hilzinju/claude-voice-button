@@ -1,6 +1,6 @@
 {
   "name": "voice-button",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Microphone button above the prompt: one click turns on voice (tap mode) and starts recording",
   "author": { "name": "hilzinju" },
   "license": "MIT",
